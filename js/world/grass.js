@@ -416,6 +416,8 @@ export class Grass {
       this.group.add(m);
       return m;
     };
+    /** One mesh of each kind, for the compiler: the tiles themselves are made when they are first seen. */
+    this.kinds = [this.gm, this.fm, ...(this.D ? [this.dm] : [])].map((m) => new THREE.Mesh(this.L[0].g[0], m));
     this.tiles = [];
     this.flowers = [];
     this.feet = [];

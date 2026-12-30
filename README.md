@@ -50,7 +50,7 @@ The résumé page prints as a clean two-page document. To offer your own PDF as 
 | `js/game/` | The route as one long depth-first tour, the cameras, input, the glowing trace |
 | `js/world/` | Terrain, roads, trees, grass, water, animals, people, cars |
 | `js/world/stops/` | One file per stop (`lib.js` and `building.js` hold what they share) |
-| `js/gfx/` | Sky and clouds, light, shadows, reflections, post-processing, quality levels |
+| `js/gfx/` | Sky and clouds, light, shadows, reflections, post-processing, quality levels, and the queue in front of the driver's shader compiler |
 | `js/audio.js` | Engine, wind, water and music, all synthesised: there are no sound files |
 
 Graphics levels are Low, Medium, High and Ultra 4K. Auto picks one from the graphics chip, times a few frames before the title appears, and lowers the resolution if a machine cannot keep up. On a 4K screen with a fast graphics chip it goes up to Ultra by itself.

@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { World } from './world/world.js';
 import { Car } from './world/car.js';
-import { PRESETS, guessQuality, trial, SLOW, FAST } from './gfx/quality.js';
+import { PRESETS, chipName, guessQuality, trial, SLOW, FAST } from './gfx/quality.js';
 import { U, freePass } from './gfx/shared.js';
+import { shaders } from './gfx/shaders.js';
 import { plainDepth } from './gfx/csm.js';
 import { freeFolk } from './world/people.js';
 import { NODES } from './graph.js';
@@ -20,6 +21,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t) => t * t * (3 - 2 * t);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PATIENCE = 800; // milliseconds the title waits for the shaders of the later stops
+const MORE = 4000; // the same for a browser that stands still while it makes them
 const CARS = { aandhi: './world/cars/aandhi.js', musafir: './world/cars/musafir.js' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Something to remember for this tab only. */
@@ -39,8 +41,12 @@ const memo = (key) => ({
     }
   },
 });
-const note = memo('loading'); // the level being loaded right now: it is still there if the browser gave up on the page
+const note = memo('trying'); // the level being loaded right now: it is still there if the browser gave up on the page
 const place = memo('place'); // where the visitor was, for a page that is loaded again
+const crash = memo('crash'); // when the graphics driver last gave up on this page
+const worst = memo('worst'); // and at which level
+const RECENT = 600e3; // a crash counts for ten minutes
+const PAUSE = 130e3; // after two crashes Chrome and Edge refuse 3D to a page for two minutes
 
 class Game {
   constructor() {
@@ -59,9 +65,10 @@ class Game {
     this.view = 'film';
     this.scale = 1;
     this.wet = 0;
+    this.waits = 0;
     this.sound = new Sound();
     this.carMods = {};
-    this.frees = new Set([freePass, freeFolk, () => plainDepth.dispose()]);
+    this.frees = new Set([() => shaders.leave(), freePass, freeFolk, () => plainDepth.dispose()]);
     this.ui = UI.current || new UI(document.getElementById('ui') || document.body);
     const st = this.ui.state;
     this.quality = st.quality === 'auto' || PRESETS[st.quality] ? st.quality : 'auto';
@@ -106,13 +113,36 @@ class Game {
   // ---------------------------------------------------------------- loading
   async boot() {
     this.mountCanvas();
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) {
-      this.ui.fail('This drive needs WebGL 2, which this browser does not offer. The résumé works without it.');
+    const cv = document.createElement('canvas');
+    let said = '';
+    cv.addEventListener('webglcontextcreationerror', (e) => (said = e.statusMessage || ''));
+    const gl = cv.getContext('webgl2');
+    const ago = Date.now() - (crash.get() || 0);
+    if (!gl && (ago < PAUSE || /blocked/i.test(said))) {
+      this.ui.fail(
+        'The graphics driver stopped the 3D view, so the browser has switched 3D off for two minutes. ' +
+          'This page tries again by itself; the résumé works meanwhile.',
+        { why: this.why(said), again: Math.max(15, (PAUSE - (ago < PAUSE ? ago : 0)) / 1000) },
+      );
       return;
     }
-    const died = note.get();
-    let best = guessQuality(gl);
+    if (!gl && ago < 6 * RECENT) {
+      this.ui.fail(
+        'The graphics driver stopped the 3D view, and the browser has switched 3D off. ' +
+          'Close all its windows and open it again. The résumé works without 3D.',
+        { why: this.why(said) },
+      );
+      return;
+    }
+    if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) {
+      this.ui.fail('This drive needs WebGL 2, which this browser does not offer. The résumé works without it.', {
+        why: this.why(said),
+      });
+      return;
+    }
+    const died = note.get() || (ago < RECENT && worst.get());
+    this.chip = chipName(gl);
+    let best = guessQuality(this.chip);
     // a name can promise too much: a far too slow chip would load the whole world twice
     if (best === 'medium' && trial(gl) > SLOW) best = 'low';
     if (best === 'high' && innerWidth * innerHeight * devicePixelRatio ** 2 > 6e6 && trial(gl, 240) < FAST)
@@ -120,21 +150,20 @@ class Game {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     // a crash leaves the note behind, closing the page does not
     addEventListener('pagehide', () => this.dead || note.set(''));
-    if (died === 'low') {
+    if (died === 'low' && !crash.get()) {
       note.set('');
-      this.ui.fail('This device ran out of memory for the 3D view. The résumé works without it; reload to try again.');
+      this.ui.fail('This device ran out of memory for the 3D view. The résumé works without it; reload to try again.', {
+        why: this.why(),
+      });
       return;
     }
-    const step = (f, label) => {
-      (this.times ||= {})[label] = Math.round(performance.now());
-      this.ui.progress(f, label);
-    };
+    this.safe = died === 'low'; // the driver gave up on the lowest level: smaller pictures and the lowest resolution
     let cap = died ? lower(died) : null;
     for (;;) {
       const want = this.quality;
       this.level = cap || (want === 'auto' ? best : want);
       note.set(this.level);
-      await this.build(step);
+      await this.build();
       if (this.dead) return;
       if (this.quality !== want) cap = null;
       else if (want === 'auto' && this.level !== 'low' && (this.heavy || (this.level === 'ultra' && this.cost > 20)))
@@ -143,7 +172,7 @@ class Game {
       this.drop(); // chosen otherwise meanwhile, or too slow
     }
     this.best = this.quality === 'auto' ? this.level : best;
-    setTimeout(() => note.set(''), 6000);
+    setTimeout(() => this.dead || note.set(''), 6000);
     const h = location.hash.slice(1);
     if (NODES[h] && STOP_LIST.includes(h)) this.deepLink = h;
     this.title();
@@ -177,13 +206,41 @@ class Game {
     this.canvas = cv;
     cv.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
-      if (cv === this.canvas && !this.dead) {
-        this.dead = true;
-        this.sound.suspend('dead');
-        if (this.level !== 'low') note.set(this.level);
-        this.ui.fail('The graphics driver stopped the 3D view. Reload to drive again; the résumé still works.');
-      }
+      if (cv === this.canvas && !this.dead) this.lost();
     });
+    // the browser may offer a new start in this canvas, but this page has lost all its pictures: it is loaded again
+    cv.addEventListener('webglcontextrestored', (e) => e.stopImmediatePropagation());
+  }
+  /** The graphics driver has given up on this page: it starts over by itself, once, with less to do. */
+  lost() {
+    this.dead = true;
+    shaders.leave();
+    this.sound.suspend('dead');
+    const once = Date.now() - (crash.get() || 0) > RECENT;
+    crash.set(Date.now());
+    worst.set(this.level);
+    note.set(this.level);
+    if (once && crash.get()) {
+      this.ui.progress(0.02, 'again');
+      setTimeout(() => location.reload(), 1500);
+      return;
+    }
+    this.ui.fail('The graphics driver stopped the 3D view. Reload to drive again; the résumé still works.', {
+      why: this.why(),
+    });
+  }
+  /** One line for whoever wants to find out why the road is closed. */
+  why(said) {
+    const t = Math.round(performance.now() / 1000);
+    const at = this.state === 'loading' || this.rebuilding ? this.step : this.state;
+    return [at, this.level, t + ' s', this.chip, said].filter(Boolean).join(' · ');
+  }
+  /** How far the loading is. A page that has lost its driver stops building here: nobody would see it. */
+  tell(f, label) {
+    if (this.dead) throw new Error('the graphics driver stopped');
+    this.step = label;
+    (this.times ||= {})[label] = Math.round(performance.now());
+    this.ui.progress(f, label);
   }
   /** Throw the current picture away, graphics memory included. */
   drop() {
@@ -194,9 +251,11 @@ class Game {
     // what outlives a world would keep the old renderer and its canvas in memory
     for (const f of this.frees) f();
   }
-  async build(step) {
+  async build() {
+    const step = (f, l) => this.tell(f, l);
     const q = { ...PRESETS[this.level] };
-    if (matchMedia('(pointer: coarse)').matches) q.tex = 0.5;
+    if (matchMedia('(pointer: coarse)').matches || this.safe) q.tex = 0.5;
+    if (this.safe) this.scale = 0.5;
     const r = (this.r = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: false,
@@ -209,15 +268,27 @@ class Game {
     r.shadowMap.enabled = false;
     const W = (this.W = new World(r, q));
     this.carModule(this.carName).catch(() => {});
-    await W.load({ extra: ['life'], onStep: (f, l) => step(f * 0.72, l) });
-    step(0.73, 'car');
-    const mod = await this.carModule(this.carName);
-    this.built = mod.name;
-    this.car = W.car = new Car(W.kit, W.fx, mod.build);
-    W.scene.add(this.car.root);
+    await W.load({
+      extra: ['life'],
+      onStep: (f, l) => step(f * 0.73, l),
+      // its paint is the largest shader of all: the sooner the compiler gets it, the better
+      onKit: async () => {
+        const { W } = this; // its own name for the world: the input, made below, would keep the outer one for ever
+        const mod = await this.carModule(this.carName);
+        this.built = mod.name;
+        this.car = W.car = new Car(W.kit, W.fx, mod.build);
+        this.trace = new Trace(W.env);
+        W.scene.add(this.car.root, this.trace.mesh);
+        W.want([this.car.root, this.trace.mesh]);
+      },
+    });
+    // built again in the middle of the drive: the stop the car stands at, or comes to next, belongs to the first view
+    const near = !/loading|title/.test(this.state) && W.stops[this.state === 'stop' ? this.here : this.upcoming()?.id];
+    if (near?.made) {
+      shaders.first(near.made);
+      W.first.push(near.made);
+    }
     W.sound = (name, x, y, z, vol = 1) => this.play(name, x, y, z, vol);
-    this.trace = new Trace(W.env);
-    W.scene.add(this.trace.mesh);
     W.setSize(innerWidth, innerHeight, devicePixelRatio, this.scale);
     if (this.input) this.input.attach(this.canvas);
     else this.input = new Input(this.canvas, { act: (n) => this.act(n), blocked: () => this.ui.busy });
@@ -226,10 +297,10 @@ class Game {
     this.placeOn(this.s || 0);
     W.setHour(this.hour, true);
     step(0.75, 'compiling');
-    await sleep(0);
+    await shaders.rest();
     await this.warm(step);
   }
-  /** Compile every shader and upload every texture now, so nothing stutters later. */
+  /** Wait for the shaders, upload every texture and draw everything once, so nothing stutters later. */
   async warm(step) {
     const { W, r } = this;
     const shown = [];
@@ -243,57 +314,39 @@ class Game {
     W.cam.position.set(p.x + 6, W.env.height(p.x, p.z) + 3, p.z);
     W.cam.lookAt(p.x - 20, 6, p.z);
     W.cam.updateMatrixWorld();
-    const seen = new Set();
+    const maps = new Set();
     W.scene.traverse((o) => {
       for (const m of [o.material].flat())
         if (m)
           for (const v of [...Object.values(m), ...Object.values(m.uniforms || {}).map((u) => u?.value)])
-            if (v?.isTexture && !v.isRenderTargetTexture && !seen.has(v) && (v.image?.width || v.image?.data)) {
-              seen.add(v);
-              r.initTexture(v);
-            }
+            if (v?.isTexture && !v.isRenderTargetTexture && (v.image?.width || v.image?.data)) maps.add(v);
     });
-    // hand all shaders to the graphics driver at once, so that it can work on them side by side: first those every view
-    // needs, then the stops in the order of the road
-    this.late = [];
-    {
-      const C = W.shadows.casters;
-      const keep = C.map((c) => c.mesh.material);
-      const cast = { traverse: (f) => C.forEach((c) => f(c.mesh)), traverseVisible() {} };
-      const stops = STOP_LIST.map((id) => W.stops[id]).filter(Boolean);
-      const own = new Set(stops.map((s) => s.group));
-      r.setRenderTarget(W.post.main);
-      for (const o of W.scene.children) if (!own.has(o)) r.compile(o, W.cam, W.scene);
-      C.forEach((c) => (c.mesh.material = c.material));
-      r.setRenderTarget(W.shadows.rt);
-      r.compile(cast, W.shadows.cams[0], W.scene);
-      C.forEach((c, i) => (c.mesh.material = keep[i]));
-      const first = r.info.programs.length;
-      r.setRenderTarget(W.post.main);
-      const sets = stops.map((s) => r.compile(s.group, W.cam, W.scene));
-      r.setRenderTarget(null);
-      const P = r.info.programs.slice();
-      let since = 0;
-      for (;;) {
-        const done = P.map((p) => p.isReady());
-        step(0.75 + (0.16 * done.filter(Boolean).length) / P.length, 'compiling');
-        if (done.every(Boolean)) break;
-        // some drivers need seconds for this: the later stops join when they are ready, see settle()
-        if (done.slice(0, first).every(Boolean)) {
-          since ||= performance.now();
-          if (performance.now() - since > PATIENCE) break;
-        }
-        await sleep(40);
-      }
-      const programs = (m) => [...(r.properties.get(m).programs?.values() || [])];
-      stops.forEach((s, i) => {
-        const mine = [...new Set([...sets[i]].flatMap(programs))];
-        s.wait = !mine.every((p) => p.isReady());
-        if (s.wait) this.late.push({ s, mine });
-      });
+    let px = 0;
+    for (const t of maps) {
+      r.initTexture(t);
+      px += t.image.width * t.image.height || 0;
+      if (px < 16e6) continue;
+      px = 0;
+      await shaders.rest(); // small portions: a slow computer must not stand still over a mountain of pictures
     }
-    // draw every part of the world once into a tiny picture: that compiles all shader variants, shadows and reflections
-    // included
+    // the first view needs the shaders of the world, the car and the start. The birds and the later stops may still be
+    // in the making: they join when they are ready, see settle()
+    const later = [W.stops.life, ...STOP_LIST.map((id) => W.stops[id])].filter(Boolean);
+    const all = [...W.first, ...later.map((s) => s.made)];
+    const t0 = performance.now();
+    for (let since = 0; ; await sleep(40)) {
+      const t = performance.now();
+      const f = 0.12 * shaders.share(W.first) + 0.04 * shaders.share(all);
+      step(0.75 + f, t - t0 > 5000 && !this.rebuilding ? 'patience' : 'compiling');
+      if (!W.first.every((l) => l.ok)) continue;
+      since ||= t;
+      if (all.every((l) => l.ok) || t - since > (shaders.aside ? PATIENCE : MORE)) break;
+    }
+    await W.painted;
+    this.debut = null;
+    this.late = later.filter((s) => (s.wait = !s.made.ok));
+    // draw every finished part of the world once into a tiny picture, shadows and reflections included: after that the
+    // graphics chip has all it needs. One part at a time, because a Windows driver translates each shader just now
     const culled = [];
     W.scene.traverse((o) => {
       if (o.isMesh && o.frustumCulled) {
@@ -302,43 +355,90 @@ class Game {
       }
     });
     W.setSize(64, 36, 1, 1);
-    const all = Object.values(W.stops);
-    const groups = all.filter((s) => !s.wait).map((s) => s.group);
-    const rest = () => all.forEach((s) => (s.group.visible = false));
+    for (const s of this.late) s.group.visible = false;
+    const late = new Set(this.late.map((s) => s.group));
+    const parts = W.scene.children.filter((o) => !o.isLight && !late.has(o));
     W.showAll = true;
-    for (let i = 0; i <= groups.length; i++) {
-      rest();
-      if (i) groups[i - 1].visible = true;
+    for (const [i, part] of parts.entries()) {
+      for (const o of parts) o.visible = o === part;
       W.force = W.snap = true;
       W.frame(0.001);
-      step(0.92 + (0.07 * i) / groups.length, 'light');
-      await sleep(0);
+      step(0.92 + (0.07 * i) / parts.length, 'light');
+      await shaders.rest();
     }
     W.showAll = false;
     culled.forEach((o) => (o.frustumCulled = true));
+    parts.forEach((o) => (o.visible = true));
     shown.forEach((o) => (o.visible = false));
-    groups.forEach((g) => (g.visible = true));
     W.setSize(innerWidth, innerHeight, devicePixelRatio, this.scale);
     W.shadows.force = true;
     for (let i = 0; i < 3; i++) {
       W.force = W.snap = W.shadows.force = true;
       W.frame(0.016);
-      await sleep(0);
+      await shaders.rest();
     }
+    shaders.calm(true);
     await this.measure();
     step(1, 'ready');
   }
   /**
-   * Show the stops whose shaders were not finished when the title came up, one per picture, at the latest when the car
-   * gets near.
+   * Show the stops whose shaders were not finished when the title came up, one per picture. The one the car comes to
+   * next has the right of way.
    */
   settle() {
-    const i = this.late.findIndex(({ s, mine }) => {
-      const p = s.group.position;
-      const near = this.state !== 'title' && Math.hypot(p.x - this.car.x, p.z - this.car.z) < 130;
-      return near || mine.every((q) => q.isReady());
-    });
-    if (i >= 0) this.late.splice(i, 1)[0].s.wait = false;
+    if (this.debut) {
+      // seen once, wherever it is: now it comes into view without a jolt
+      for (const o of this.debut.culled) o.frustumCulled = true;
+      this.debut.s.debut = false;
+      this.debut = null;
+    }
+    // a browser that stands still while it makes shaders does it while the visitor reads, not on the road
+    shaders.hush = !shaders.aside && !this.paused && !/title|stop/.test(this.state);
+    if (!this.late.length) return;
+    const i = this.late.findIndex((s) => s.made.ok);
+    if (i < 0) {
+      const next = this.state === 'drive' && shaders.aside && this.W.stops[this.upcoming()?.id];
+      if (next?.wait) shaders.first(next.made);
+      return;
+    }
+    const [s] = this.late.splice(i, 1);
+    const culled = [];
+    s.group.traverse((o) => o.frustumCulled && culled.push(o));
+    for (const o of culled) o.frustumCulled = false;
+    s.wait = false;
+    s.debut = true;
+    this.debut = { s, culled };
+  }
+  /**
+   * Wait for some shaders, with a sign that says so if it takes longer. False: it takes too long, the world is about to
+   * be built again, or `off()` says that nobody wants it any more.
+   */
+  async wait(made, label, off = () => false) {
+    this.waits++;
+    this.sign = made; // of several waits the newest has the sign
+    shaders.calm(false);
+    shaders.first(made);
+    const t = performance.now();
+    while (!made.ok && !this.dead && !this.rebuilding && !off() && performance.now() - t < 20e3) {
+      this.sign ||= made;
+      if (this.sign === made && performance.now() - t > 300)
+        this.ui.progress(Math.min(0.99, shaders.share([made])), label);
+      await sleep(40);
+    }
+    if (this.sign === made) this.sign = null;
+    if (!--this.waits) {
+      shaders.calm(true);
+      if (!this.dead && !this.rebuilding) this.ui.progress(1);
+    }
+    return made.ok;
+  }
+  /** Behind the dark screen: the car stands still until the stop it is taken to can be shown. */
+  async open(id) {
+    const s = this.W.stops[id];
+    if (!s?.wait) return;
+    this.parked = true;
+    if (await this.wait(s.made, 'compiling', () => this.next)) this.settle();
+    this.parked = false;
   }
   /**
    * Time a few finished frames and start at a resolution this machine can keep up with. `heavy`: not even the lowest
@@ -473,6 +573,7 @@ class Game {
     if (this.state !== 'title') return;
     if (NODES[o.at]) this.deepLink = o.at;
     if (o.car && o.car !== this.carName) await this.setCar(o.car);
+    if (this.state !== 'title') return;
     this.state = 'cue';
     this.started = performance.now();
     this.sound.setOn(this.soundOn);
@@ -483,8 +584,7 @@ class Game {
     });
     this.ui.cinema();
     this.trace.set(0, 0);
-    const b = this.back;
-    this.back = null;
+    const b = this.back; // kept until the drive goes on: the page may be loaded again before that
     if (b && !this.deepLink) {
       await this.dark();
       this.demo = false;
@@ -492,6 +592,8 @@ class Game {
       this.hour = hourAt(b.s);
       this.W.setHour(this.hour, true);
       this.recall(b.visited);
+      await this.open(this.upcoming()?.id);
+      this.back = null;
       this.state = 'drive';
       this.ui.playing();
       this.lens();
@@ -503,9 +605,11 @@ class Game {
       const id = this.deepLink;
       this.deepLink = null;
       await this.dark();
+      await this.open(id);
       this.demo = false;
       this.travelTo(id);
       if (b) this.recall(b.visited);
+      this.back = null;
       this.state = 'drive';
       this.ui.playing();
       this.lens();
@@ -514,6 +618,7 @@ class Game {
       return;
     }
     await this.dark();
+    if (!shaders.aside) await this.open(this.upcoming()?.id);
     this.demo = false;
     this.placeOn(0);
     this.hour = hourOf('start');
@@ -553,6 +658,7 @@ class Game {
     this.current = id;
     const first = !this.visited.has(id);
     const st = this.W.stops[id];
+    if (st?.wait) shaders.first(st.made);
     this.visited.add(id);
     this.sound.play('arrive', 0.7);
     if (st) this.dir.go('reading', this.dir.reading(id), calm ? 0 : 1.9);
@@ -681,13 +787,22 @@ class Game {
   }
   /** Fast travel: a short blackout, then rolling towards the stop. */
   async jump(id) {
-    if (!NODES[id] || this.state === 'title' || this.state === 'cue' || this.jumping) return;
+    if (!NODES[id] || this.state === 'title' || this.state === 'cue') return;
+    if (this.jumping) {
+      this.next = id; // on the way to another stop: the last choice counts
+      return;
+    }
     this.jumping = true;
     this.clearOffer();
     this.sound.play('whoosh', 0.6);
     this.quit();
     this.ui.playing();
     await this.dark();
+    do {
+      id = this.next || id;
+      this.next = null;
+      await this.open(id);
+    } while (this.next);
     this.quit();
     this.trace.set(0, 0);
     if (this.state === 'finale') {
@@ -1017,16 +1132,31 @@ class Game {
       blend === 'swing' ? this.dir.depart('chase', shot, (t) => this.soon(t)) : this.dir.go('chase', shot, blend);
     }
   }
+  /** Take the other car; the last choice counts. Resolves when it stands there. */
   async setCar(name) {
-    if (name === this.carName || this.swapping) return;
-    if (this.state === 'loading' || this.rebuilding) {
-      this.carName = name;
-      return;
+    if (!this.swap) {
+      if (this.state === 'loading' || this.rebuilding) this.carName = name;
+      if (this.carName === name) return;
     }
-    this.swapping = true;
+    this.wish = name;
+    await (this.swap ||= this.swapCar());
+  }
+  async swapCar() {
+    while (this.wish !== this.carName && !this.dead && !this.rebuilding && (await this.change(this.wish)));
+    this.swap = null;
+    this.ui.set({ car: this.carName });
+  }
+  /** One change of the car. False: it did not come, and nothing else was chosen meanwhile. */
+  async change(name) {
     const m = await this.carModule(name).catch(() => null);
-    if (m && m.name !== this.carName) {
-      const c = this.car;
+    const c = this.car;
+    // its shaders first: the picture must not stop for them
+    const ok =
+      m &&
+      !this.rebuilding &&
+      m.name !== this.carName &&
+      (await this.wait(this.W.want([c.model(m.build).group]), 'car', () => this.wish !== name));
+    if (ok) {
       const p = c.root.position;
       for (let i = 0; i < 26; i++)
         this.W.fx.emit({
@@ -1056,8 +1186,8 @@ class Game {
         this.fadeTo = 1;
       }
     }
-    this.ui.set({ car: this.carName });
-    this.swapping = false;
+    if (!ok && this.rebuilding) this.carName = this.wish;
+    return ok || this.wish !== name;
   }
   async setQuality(q) {
     this.quality = q;
@@ -1067,6 +1197,7 @@ class Game {
     if (this.state === 'loading' || this.rebuilding || pick() === this.level) return;
     this.rebuilding = true;
     this.sound.suspend('build');
+    while (this.waits) await sleep(20); // a jump that waits for its stop is finished first
     const keep = { state: this.state, here: this.here, s: this.s, hour: this.hour };
     await this.dark();
     try {
@@ -1078,13 +1209,15 @@ class Game {
         this.drop();
         this.hour = keep.hour;
         this.s = keep.s;
-        await this.build((f, l) => this.ui.progress(f, l));
+        await this.build();
       } while (pick() !== this.level);
     } catch (e) {
-      console.error('rebuild', e);
       if (!this.dead) {
+        console.error('rebuild', e);
         this.dead = true;
-        this.ui.fail('The new graphics level could not be loaded. Reload to drive again; the résumé still works.');
+        this.ui.fail('The new graphics level could not be loaded. Reload to drive again; the résumé still works.', {
+          why: this.why(String(e?.message || e).slice(0, 160)),
+        });
       }
     }
     if (this.dead) {
@@ -1130,8 +1263,10 @@ class Game {
   }
   pause(b) {
     this.paused = b;
-    if (b) this.sound.suspend('paused');
-    else {
+    if (b) {
+      shaders.hush = false; // see settle(): the picture stands still, a good time for shaders
+      this.sound.suspend('paused');
+    } else {
       this.sound.resume('paused');
       this.last = performance.now();
     }
@@ -1272,7 +1407,7 @@ class Game {
       return;
     }
     const dt = Math.min(0.05, gap / 1000);
-    this.update(dt);
+    if (!this.parked) this.update(dt);
     this.settle();
     this.W.frame(dt);
     this.pace(gap);
@@ -1607,6 +1742,9 @@ const FINALE_TALL = {
 /** A first guess from the graphics chip and the size of the screen; frame timing corrects it from there. */
 const game = new Game();
 game.boot().catch((e) => {
+  if (game.dead) return; // the driver stopped: lost() has said so, or starts over
   console.error(e);
-  game.ui.fail('The 3D view could not start here. The résumé works without it.');
+  game.ui.fail('The 3D view could not start here. The résumé works without it.', {
+    why: game.why(String(e?.message || e).slice(0, 160)),
+  });
 });

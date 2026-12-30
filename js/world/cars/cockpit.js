@@ -85,25 +85,11 @@ export function smear(geo, r0, r1, n = 22) {
 }
 /**
  * Cross-fades the wheels of a car. sharp: materials of the parts with a pattern (alpha hash), soft: what replaces them.
- * Returns the function to call every frame.
+ * Returns the function to call every frame; its hang() puts the soft parts on the wheels.
  */
 export function blurs(k, sharp, soft) {
-  let hung = null;
-  return (car, extra) => {
-    if (!hung) {
-      hung = [];
-      for (const w of car.wheels) {
-        extra?.(w);
-        for (const [g, m] of soft) {
-          const q = new THREE.Mesh(g, m);
-          if (w.x > 0) q.rotation.y = Math.PI;
-          q.layers.enable(REFLECT_LAYER);
-          q.renderOrder = m.transparent ? 1 : 0;
-          w.sp.add(q);
-        }
-        hung.push(...w.sp.children);
-      }
-    }
+  const hung = [];
+  const spin = (car) => {
     const v = Math.abs(car.v);
     const a = 1 - step3(8, 12, v);
     const b = step3(5, 9.5, v);
@@ -112,6 +98,19 @@ export function blurs(k, sharp, soft) {
     for (const [, m] of soft) m.opacity = b;
     for (const q of hung) q.visible = q.material.opacity > 0.004;
   };
+  spin.hang = (wheels) => {
+    for (const w of wheels) {
+      for (const [g, m] of soft) {
+        const q = new THREE.Mesh(g, m);
+        if (w.x > 0) q.rotation.y = Math.PI;
+        q.layers.enable(REFLECT_LAYER);
+        q.renderOrder = m.transparent ? 1 : 0;
+        w.sp.add(q);
+      }
+      hung.push(...w.sp.children);
+    }
+  };
+  return spin;
 }
 
 // ------------------------------------------------------------------ the driver's seat

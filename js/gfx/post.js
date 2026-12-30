@@ -1,6 +1,7 @@
 // Everything after the scene is drawn: contact shading, light shafts, bloom, film-style tone mapping, sharpening.
 import * as THREE from 'three';
 import { U, Pass, rt } from './shared.js';
+import { shaders } from './shaders.js';
 
 const DEPTH = /* glsl */ `
   uniform sampler2D uD;
@@ -263,6 +264,13 @@ export class Post {
       uDof: T(0),
     });
     this.sun = new THREE.Vector3();
+    const P = [this.down, this.lumi, this.up, this.rays, this.fin];
+    if (q.ao) P.push(this.ao, this.aob);
+    if (!q.msaa) P.push(this.fx);
+    this.list = shaders.want(
+      P.map((p) => p.mesh),
+      2,
+    );
   }
   get u() {
     return this.fin.u;

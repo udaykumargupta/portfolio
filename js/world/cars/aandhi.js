@@ -2559,9 +2559,14 @@ export function build(kit) {
       slide: 0.1,
       travel: 0.07,
     },
+    /** What has to wait for the wheels: `w` as car.js has put them on. */
+    hang(w) {
+      w.forEach(caliper);
+      spin.hang(w);
+    },
     tick(dt, car) {
       if (car.m?.body === body && car.wheels?.length === 4) {
-        spin(car, caliper);
+        spin(car);
         seat.tick(dt, car);
       }
     },

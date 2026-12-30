@@ -1,6 +1,7 @@
 // The lake: a mirrored view of the world, rippled by a wave spectrum, clearing to the pebbles at the shore.
 import * as THREE from 'three';
 import { U, COMMON, Pass, rt } from '../gfx/shared.js';
+import { once } from '../gfx/shaders.js';
 
 export const REFLECT_LAYER = 2;
 const WAVES = /* glsl */ `
@@ -32,7 +33,8 @@ export class Water {
       minFilter: THREE.LinearMipmapLinearFilter,
       anisotropy: 8,
     });
-    new Pass(WAVES).render(r, this.nrm);
+    const waves = new Pass(WAVES);
+    this.ready = once([waves], () => waves.render(r, this.nrm));
     this.cam = new THREE.PerspectiveCamera();
     this.cam.layers.set(REFLECT_LAYER);
     this.tex = new THREE.Matrix4();

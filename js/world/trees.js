@@ -2,6 +2,7 @@
 // further out, and re-lit photographs of themselves beyond.
 import * as THREE from 'three';
 import { U, COMMON, Pass, TEX, json, sums } from '../gfx/shared.js';
+import { shaders } from '../gfx/shaders.js';
 import { Terrain } from './terrain.js';
 import { REFLECT_LAYER } from './water.js';
 import { SHADOW_LAYER } from '../gfx/csm.js';
@@ -816,7 +817,9 @@ export class Forest {
     this.box = {};
     for (const { tree: k } of rows)
       this.box[k] = [data[k].R * 1.12 + 0.4, data[k].H * 1.05, -0.02 * (data[k].H * 1.05)];
-    this.bake = () => this.bakeImpostors(data, tex, kinds);
+    this.models = this.sitters(data, tex);
+    this.copy = new Pass('uniform sampler2D t; void main() { o = texture( t, vUv ); }', { t: { value: null } });
+    this.easel = shaders.want([...this.models.flatMap((m) => m.sc.children), this.copy.mesh], 2, this.models[0].sc);
     for (const n of names) {
       const K = kinds[n];
       const T = data[K.tree];
@@ -912,37 +915,15 @@ export class Forest {
       ...o,
     });
   }
-  /** Paint the flat stand-ins for far trees: colours and normals. */
-  bakeImpostors(data, tex, kinds) {
-    const { rows, cell: CELL, r } = this;
-    // smoothed originals, eight times as large as the plain copies that stay
-    const fine = { samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter };
-    const colours = this.sheet(fine);
-    const normals = this.sheet(fine);
-    const old = r.getRenderTarget();
-    const ac = r.autoClear;
-    const cc = new THREE.Color();
-    r.getClearColor(cc);
-    const ca = r.getClearAlpha();
+  /** What the flat stand-ins for far trees are painted from: a scene for each row. */
+  sitters(data, tex) {
     const one = new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 0, 1]), 4);
     const oneB = new THREE.InstancedBufferAttribute(new Float32Array([1, 0, 0.5, 0]), 4);
-    r.autoClear = false;
-    [
-      [colours, 0x4a5230],
-      [normals, 0x80ff80],
-    ].forEach(([t, c]) => {
-      r.setRenderTarget(t);
-      r.setClearColor(c, 0);
-      t.scissorTest = false;
-      r.clear();
-    });
-    rows.forEach((K, row) => {
+    return this.rows.map((K) => {
       const T = data[K.tree];
       const at = tex.atlas[K.atlas || T.atlas];
       const bark = K.bark ? tex.bark[K.bark] : tex.bark[T.bark ? 'bark2' : 'bark'];
-      const [R, H] = this.box[K.tree];
       const sc = new THREE.Scene();
-      const ms = [];
       for (const [g, leaf] of [
         [T.leaf[0], 1],
         [T.wood, 0],
@@ -980,29 +961,68 @@ export class Forest {
         );
         m.frustumCulled = false;
         sc.add(m);
-        ms.push(m);
       }
-      const cam = new THREE.OrthographicCamera(-R, R, H * 0.98, -0.02 * H, 1, 200);
-      for (let v = 0; v < VIEWS; v++) {
-        const a = (v / VIEWS) * Math.PI * 2;
-        cam.position.set(Math.cos(a) * 80, 0, Math.sin(a) * 80);
-        cam.lookAt(0, 0, 0);
-        cam.updateMatrixWorld();
-        for (const [t, pn] of [
-          [colours, 0],
-          [normals, 1],
-        ]) {
-          ms.forEach((m) => (m.material.uniforms.uPassN.value = pn));
-          t.viewport.set(v * CELL, row * CELL, CELL, CELL);
-          t.scissor.set(v * CELL, row * CELL, CELL, CELL);
-          t.scissorTest = true;
-          r.setRenderTarget(t);
-          r.render(sc, cam);
-        }
-      }
-      ms.forEach((m) => m.material.dispose());
+      return { sc, box: this.box[K.tree] };
     });
-    const copy = new Pass('uniform sampler2D t; void main() { o = texture( t, vUv ); }', { t: { value: null } });
+  }
+  /** Paint the flat stand-ins for far trees, colours and normals, one kind of tree at a time. */
+  async bake() {
+    const { cell: CELL, r, models } = this;
+    await this.easel.done;
+    // smoothed originals, eight times as large as the plain copies that stay
+    const fine = { samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter };
+    const colours = this.sheet(fine);
+    const normals = this.sheet(fine);
+    const cc = new THREE.Color();
+    const paint = (draw) => {
+      const old = r.getRenderTarget();
+      const ac = r.autoClear;
+      const ca = r.getClearAlpha();
+      r.getClearColor(cc);
+      r.autoClear = false;
+      draw();
+      r.setClearColor(cc, ca);
+      r.setRenderTarget(old);
+      r.autoClear = ac;
+    };
+    paint(() => {
+      for (const [t, c] of [
+        [colours, 0x4a5230],
+        [normals, 0x80ff80],
+      ]) {
+        r.setRenderTarget(t);
+        r.setClearColor(c, 0);
+        t.scissorTest = false;
+        r.clear();
+      }
+    });
+    for (const [row, { sc, box }] of models.entries()) {
+      const [R, H] = box;
+      const cam = new THREE.OrthographicCamera(-R, R, H * 0.98, -0.02 * H, 1, 200);
+      paint(() => {
+        for (let v = 0; v < VIEWS; v++) {
+          const a = (v / VIEWS) * Math.PI * 2;
+          cam.position.set(Math.cos(a) * 80, 0, Math.sin(a) * 80);
+          cam.lookAt(0, 0, 0);
+          cam.updateMatrixWorld();
+          for (const [t, pn] of [
+            [colours, 0],
+            [normals, 1],
+          ]) {
+            sc.children.forEach((m) => (m.material.uniforms.uPassN.value = pn));
+            t.viewport.set(v * CELL, row * CELL, CELL, CELL);
+            t.scissor.set(v * CELL, row * CELL, CELL, CELL);
+            t.scissorTest = true;
+            r.setRenderTarget(t);
+            r.render(sc, cam);
+          }
+        }
+      });
+      await shaders.rest();
+    }
+    for (const { sc } of models) sc.children.forEach((m) => m.material.dispose());
+    this.models = null;
+    const copy = this.copy;
     for (const [from, to] of [
       [colours, this.ic],
       [normals, this.in],
@@ -1011,9 +1031,6 @@ export class Forest {
       copy.render(r, to);
       from.dispose();
     }
-    r.setClearColor(cc, ca);
-    r.setRenderTarget(old);
-    r.autoClear = ac;
   }
   impostor(T, row, tint, lod, depth) {
     const g = new THREE.InstancedBufferGeometry();

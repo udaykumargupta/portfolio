@@ -3,6 +3,7 @@
 //   ray-marched cumulus are painted into a sky dome a tile at a time, so their cost per frame is small and fixed
 import * as THREE from 'three';
 import { U, Pass, rt } from './shared.js';
+import { shaders, once } from './shaders.js';
 
 const SUN = 13; // solar irradiance above the atmosphere, arbitrary units
 const ATMOS = /* glsl */ `
@@ -518,20 +519,10 @@ export class Sky {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
-    new Pass(NOISE2).render(r, this.noise);
-    {
-      const p = new Pass(NOISE3, { uZ: { value: 0 } });
-      for (let i = 0; i < 96; i++) {
-        p.u.uZ.value = (i + 0.5) / 96;
-        p.render(r, this.n3, i);
-      }
-    }
     U.uNoise.value = this.noise.texture;
     U.uSky.value = this.tSky.texture;
     U.uIrr.value = this.tIrr.texture;
     const lut = { ...H, uTr: { value: this.tTr.texture }, uMs: { value: this.tMs.texture } };
-    new Pass(TRANS, H).render(r, this.tTr);
-    new Pass(MULTI, { ...lut, uMs: { value: this.tTr.texture } }).render(r, this.tMs);
     this.sunDir = new THREE.Vector3();
     this.moonDir = new THREE.Vector3();
     this.sunCol = new THREE.Vector3();
@@ -581,6 +572,28 @@ export class Sky {
       minFilter: THREE.LinearMipmapLinearFilter,
     });
     this.pCloudSh = new Pass(CLOUDSH, { ...cl, uTile: { value: 15000 } });
+    {
+      const flat = new Pass(NOISE2);
+      const deep = new Pass(NOISE3, { uZ: { value: 0 } });
+      const trans = new Pass(TRANS, H);
+      const multi = new Pass(MULTI, { ...lut, uMs: { value: this.tTr.texture } });
+      const daily = [this.pClear, this.pIrr, this.pDome, this.pCloudSh];
+      /** Resolves when the tables are there and the sky can be painted. */
+      this.ready = Promise.all([
+        once([flat], () => flat.render(r, this.noise)),
+        once([deep], () => {
+          for (let i = 0; i < 96; i++) {
+            deep.u.uZ.value = (i + 0.5) / 96;
+            deep.render(r, this.n3, i);
+          }
+        }),
+        once([trans, multi], () => {
+          trans.render(r, this.tTr);
+          multi.render(r, this.tMs);
+        }),
+        shaders.want(daily.map((p) => p.mesh)).done,
+      ]);
+    }
     U.uCloudSh.value = this.tCloudSh.texture;
     U.uCloudP.value.z = 1 / 15000;
     const u = (this.u = {

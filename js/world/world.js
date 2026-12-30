@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { U, TEX, picture } from '../gfx/shared.js';
 import { Sky } from '../gfx/sky.js';
 import { Shadows } from '../gfx/csm.js';
+import { shaders, dressed } from '../gfx/shaders.js';
 import { Post } from '../gfx/post.js';
 import { Terrain, loadGround } from './terrain.js';
 import { Forest, fetchTrees } from './trees.js';
@@ -71,10 +72,32 @@ export class World {
     this.ticks = [];
     this.rays = 1;
     this.expBias = 1;
+    this.first = []; // the shaders no view can do without
+    shaders.use(r, this.scene);
+  }
+  /**
+   * Have the shaders made for everything below some objects and for the shadows it throws. rank 2: needed for the first
+   * picture; from 9 on, one number for each stop in the order of the road.
+   */
+  want(roots, rank = 2) {
+    const all = [];
+    for (const root of roots)
+      root.traverse((o) => {
+        if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+        const c = this.shadows.of?.get(o);
+        all.push(o);
+        if (c) all.push(dressed(o, c.material));
+      });
+    const list = shaders.want(all, rank);
+    if (rank < 9) this.first.push(list);
+    return list;
   }
 
-  /** files: stop modules to include. onStep(fraction, label) reports loading. */
-  async load({ files = STOP_FILES, extra = [], onStep = () => {}, base = '' } = {}) {
+  /**
+   * files: stop modules to include. onStep(fraction, label) reports loading. onKit() may add more, like the car, before
+   * the stops are built.
+   */
+  async load({ files = STOP_FILES, extra = [], onStep = () => {}, onKit, base = '' } = {}) {
     const { r, q, scene } = this;
     TEX.k = q.tex || 1;
     let done = 0;
@@ -145,6 +168,7 @@ export class World {
     this.later(ground.ready);
     for (const p of [land, trees]) p.catch(() => {});
     this.sky = new Sky(r, q);
+    this.later(this.sky.ready);
     this.sky.mesh.layers.enable(REFLECT_LAYER);
     scene.add(this.sky.mesh);
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -153,9 +177,11 @@ export class World {
     step(4, 'sky');
     const T = (this.terrain = await land);
     T.build(r, q, ground);
+    this.later(T.ready);
     scene.add(T.group);
     T.group.traverse((m) => m.layers.enable(REFLECT_LAYER));
     T.lods.forEach((l) => l.set.forEach((m) => this.shadows.add(m)));
+    this.want([T.group, this.sky.mesh]);
     step(6, 'terrain');
     await tickle();
     // every stop says which ground it needs before anything is planted
@@ -205,8 +231,10 @@ export class World {
       hero: { tree: 'hero', bark: 'hero', ownBark: true, always: true },
     };
     this.forest = new Forest(r, q, await trees, coats, kinds, this.shadows);
+    this.want([this.forest.group, this.halos.mesh, this.fx.mesh]);
     step(6, 'forest');
     await tickle();
+    await onKit?.();
     for (const [name, m] of list) {
       if (!m.build) continue;
       try {
@@ -239,6 +267,7 @@ export class World {
             }
           };
         this.stops[name] = s;
+        s.made = this.want([g], name === 'start' ? 2 : F ? 10 + STOP_FILES.indexOf(name) : 9);
         this.far.add(g, F ? { room: 45 } : { cull: false });
       } catch (e) {
         console.error('stop failed', name, e.stack || e);
@@ -275,9 +304,13 @@ export class World {
     this.grass = new Grass(q, T, maps.grass);
     scene.add(this.grass.group);
     this.water = new Water(r, q, T);
+    this.later(this.water.ready);
     scene.add(this.water.mesh);
     this.post = new Post(r, q);
     this.post.sunDir = this.sky.sunDir;
+    this.first.push(this.post.list, this.forest.easel);
+    const own = new Set(Object.values(this.stops).map((s) => s.group));
+    this.want([...scene.children.filter((o) => !own.has(o)), ...this.grass.kinds]);
     step(6, 'roads');
     scene.updateMatrixWorld(true);
     if (this.far.light) {
@@ -286,7 +319,7 @@ export class World {
     }
     step(0, 'pictures');
     await Promise.all(pics);
-    this.forest.bake();
+    this.painted = this.forest.bake();
     return this;
   }
 
@@ -400,9 +433,9 @@ export class World {
       if (s.frame && !this.showAll) {
         s.dist = Math.hypot(cam.position.x - s.group.position.x, cam.position.z - s.group.position.z);
         if (s.detail) s.detail.visible = s.dist < (s.detailRange || 150);
-        s.group.visible = s.dist < (s.far ?? far) && !s.wait;
+        s.group.visible = (s.dist < (s.far ?? far) && !s.wait) || !!s.debut;
         if (s.dist > (s.range || 230) && !s.always) continue;
-      }
+      } else if (!this.showAll) s.group.visible = !s.wait;
       this.at = s.at;
       s.tick?.(dt, this);
     }

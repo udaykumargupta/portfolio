@@ -73,43 +73,47 @@ export class Car {
     this.models = new Map();
     if (build) this.use(build);
   }
-  /** Swap in a car. Models are built once and kept. */
+  /** The model of a car, built once and kept. */
+  model(build) {
+    const old = this.models.get(build);
+    if (old) return old;
+    const m = build(this.kit);
+    m.group = new THREE.Group();
+    m.group.add(m.body);
+    m.w = m.wheels.map(([x, z], i) => {
+      const st = new THREE.Group();
+      const sp = new THREE.Group();
+      st.add(sp);
+      (Array.isArray(m.wheel) ? m.wheel[i] : m.wheel).children.forEach((c0) => {
+        const c = new THREE.Mesh(c0.geometry, c0.material);
+        if (x > 0) c.rotation.y = Math.PI;
+        this.kit.shadows.add(c, { from: 0, to: 1 });
+        sp.add(c);
+      });
+      m.body.add(st);
+      return { st, sp, x, z, s: 0, h: 0 };
+    });
+    m.hang?.(m.w);
+    m.beamMesh = m.beams.map((p) => {
+      const b = new THREE.Mesh(this.cone, this.beamM);
+      b.scale.set(3, 2, 16);
+      b.position.set(...p);
+      b.rotation.x = -0.035;
+      b.renderOrder = 61;
+      b.userData.noReflect = true;
+      m.body.add(b);
+      return b;
+    });
+    // half the length of the body, for the shade under it and the light of the tail lamps
+    m.half = Math.abs(m.beams[0][2]) + 0.1;
+    m.group.traverse((o) => o.layers.enable(REFLECT_LAYER));
+    this.kit.far?.shade(m.group);
+    this.models.set(build, m);
+    return m;
+  }
+  /** Swap in a car. */
   use(build) {
-    let m = this.models.get(build);
-    if (!m) {
-      m = build(this.kit);
-      m.group = new THREE.Group();
-      m.group.add(m.body);
-      m.w = m.wheels.map(([x, z], i) => {
-        const st = new THREE.Group();
-        const sp = new THREE.Group();
-        st.add(sp);
-        (Array.isArray(m.wheel) ? m.wheel[i] : m.wheel).children.forEach((c0) => {
-          const c = new THREE.Mesh(c0.geometry, c0.material);
-          if (x > 0) c.rotation.y = Math.PI;
-          this.kit.shadows.add(c, { from: 0, to: 1 });
-          sp.add(c);
-        });
-        m.body.add(st);
-        return { st, sp, x, z, s: 0, h: 0 };
-      });
-      m.beamMesh = m.beams.map((p) => {
-        const b = new THREE.Mesh(this.cone, this.beamM);
-        b.scale.set(3, 2, 16);
-        b.position.set(...p);
-        b.rotation.x = -0.035;
-        b.renderOrder = 61;
-        b.userData.noReflect = true;
-        m.body.add(b);
-        return b;
-      });
-      // half the length of the body, for the shade under it and the light of the tail lamps
-      m.half = Math.abs(m.beams[0][2]) + 0.1;
-      m.group.traverse((o) => o.layers.enable(REFLECT_LAYER));
-      this.kit.far?.shade(m.group);
-
-      this.models.set(build, m);
-    }
+    const m = this.model(build);
     if (this.m) this.root.remove(this.m.group);
     this.m = m;
     this.root.add(m.group);

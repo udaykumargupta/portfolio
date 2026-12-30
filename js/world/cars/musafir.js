@@ -1604,6 +1604,7 @@ export function build(kit) {
       damp: 11,
       slide: 0.05,
     },
+    hang: spin.hang,
     tick(dt, car) {
       if (car.m?.body === body0) {
         spin(car);

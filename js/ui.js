@@ -17,6 +17,8 @@ const WORK = {
   pictures: 'Unpacking the pictures',
   car: 'Starting the car',
   compiling: 'Warming up the graphics',
+  patience: 'First visit: this takes a little longer',
+  again: 'The graphics driver stopped: starting again',
   light: 'Switching on the lights',
   ready: 'Ready',
   graphics: 'Changing the graphics',
@@ -313,6 +315,7 @@ export class UI {
 
   /** Loading progress, 0 to 1. `label` names the part being built: a stop, or one of WORK. */
   progress(f, label) {
+    if (this.mode === 'fail') return;
     label = WORK[label] || (STOPS[label] ? 'Building ' + STOPS[label].sign : '');
     f = Math.min(1, Math.max(0, f || 0));
     if (this.mode !== 'loading') {
@@ -330,6 +333,7 @@ export class UI {
   }
   /** Everything is loaded and the flyover is running: show the start button. */
   title() {
+    if (this.mode === 'fail') return; // the road stays closed, whatever was on its way
     this.progress(1);
     this.#mode('title');
     this.elDist.hidden = true;
@@ -340,6 +344,7 @@ export class UI {
   }
   /** The drive has begun (or goes on after the end screen). */
   playing() {
+    if (this.mode === 'fail') return;
     this.elFin.hidden = true;
     this.#mode('playing');
     if (!this.dlg) document.activeElement?.blur?.();
@@ -356,6 +361,7 @@ export class UI {
   }
   /** The camera has the screen to itself: the opening shot and the closing flight. */
   cinema() {
+    if (this.mode === 'fail') return;
     this.elFin.hidden = true;
     this.#mode('cinema');
   }
@@ -976,7 +982,7 @@ export class UI {
   }
   /** Open the card for a stop. */
   arrive(id) {
-    if (!STOPS[id]) return;
+    if (!STOPS[id] || this.mode === 'fail') return;
     this.leaving = false;
     if (LEAVES.includes(id)) this.visited.add(id);
     this.h.fresh = true;
@@ -1362,6 +1368,7 @@ export class UI {
   }
   /** The end screen: { seconds, visited } where visited is a number or a Set. */
   finish({ seconds = 0, visited = this.visited } = {}) {
+    if (this.mode === 'fail') return;
     this.depart();
     const n = typeof visited === 'number' ? visited : (visited.size ?? visited.length);
     this.elFin.replaceChildren(
@@ -1527,8 +1534,11 @@ export class UI {
 
   // -------------------------------------------------------------- 9: when 3D is not possible
 
-  /** No WebGL2, a lost context, or the 3D code did not arrive. */
-  fail(message) {
+  /**
+   * No WebGL2, a lost context, or the 3D code did not arrive. `why`: a line for whoever looks into it, `again`: seconds
+   * until the page tries again by itself.
+   */
+  fail(message, { why, again } = {}) {
     this.depart();
     const back = this.dialogs.resume?.querySelector('.back');
     if (back) back.textContent = 'Back'; // there is no drive to go back to
@@ -1551,8 +1561,9 @@ export class UI {
         ),
         el('div.acts', {}, [
           el('a.btn.primary', { href: '#resume' }, 'Read the résumé'),
-          el('button.btn.line', { type: 'button', onclick: () => location.reload() }, 'Try again'),
+          (this.elAgain = el('button.btn.line', { type: 'button', onclick: () => location.reload() }, 'Try again')),
         ]),
+        why && el('p.why', {}, 'Details: ' + why),
         who(),
         el('div.links', {}, [
           el('a', { href: 'mailto:' + PERSON.email }, PERSON.email),
@@ -1563,6 +1574,15 @@ export class UI {
     this.root.append(this.elFail);
     if (!this.dlg) this.#showFail();
     this.#say('The drive cannot run here. The résumé is available.');
+    if (!again) return;
+    const end = performance.now() + again * 1000;
+    const count = () => {
+      const s = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+      if (!s && !this.dlg) return location.reload(); // but not while somebody reads the résumé
+      setText(this.elAgain, `Trying again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+      setTimeout(count, 500);
+    };
+    count();
   }
   #showFail() {
     this.focusBack = null;

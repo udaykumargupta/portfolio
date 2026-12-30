@@ -139,10 +139,13 @@ export function trial(gl, rounds = 24) {
   }
   return best;
 }
-/** The level to start with, by the name of the graphics chip. */
-export function guessQuality(gl) {
+/** The name of the graphics chip and its driver. */
+export function chipName(gl) {
   const e = gl.getExtension('WEBGL_debug_renderer_info');
-  const name = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  return String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+/** The level to start with, by the name of the graphics chip. */
+export function guessQuality(name) {
   const touch = matchMedia('(pointer: coarse)').matches;
   if (/swiftshader|llvmpipe|software|basic render/i.test(name)) return 'low';
   if (touch) return /apple gpu|adreno.*(7[3-9]\d|8\d\d)|immortalis|mali-g7[1-9]\d/i.test(name) ? 'medium' : 'low';

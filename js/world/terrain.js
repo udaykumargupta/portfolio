@@ -1,6 +1,7 @@
 // The ground: a 1 km valley at 1 m detail, ringed by 8 km of mountains, with the road painted in from the graph.
 import * as THREE from 'three';
 import { std, Pass, rt, heightMap } from '../gfx/shared.js';
+import { shaders, once } from '../gfx/shaders.js';
 import { NODES, EDGES, ROAD_HALF, RING_HALF } from '../graph.js';
 import { noise, fbm } from './plant.js';
 
@@ -479,11 +480,13 @@ export class Terrain {
       }
     `;
     const np = new Pass(NP, { uH: { value: tH }, uN: { value: N }, uC: { value: 1 } });
-    np.render(renderer, nrm);
-    np.u.uH.value = tO;
-    np.u.uN.value = this.ON;
-    np.u.uC.value = this.OC;
-    np.render(renderer, onrm);
+    this.ready = once([np], () => {
+      np.render(renderer, nrm);
+      np.u.uH.value = tO;
+      np.u.uN.value = this.ON;
+      np.u.uC.value = this.OC;
+      np.render(renderer, onrm);
+    });
     const half = new Uint16Array(N * N);
     for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(this.H[i]);
     this.tHeight = new THREE.DataTexture(half, N, N, THREE.RedFormat, THREE.HalfFloatType);
@@ -1020,11 +1023,13 @@ export function loadGround(renderer, size, loadTex) {
     'uniform sampler2D n, h; void main() { o = vec4( texture( n, vUv ).rgb, texture( h, vUv ).g ); }',
     { n: { value: null }, h: { value: null } },
   );
+  const made = shaders.want([pA.mesh, pN.mesh]).done;
   let left = LAYERS;
   const ready = Promise.all(
     Array.from({ length: LAYERS }, async (_, i) => {
       const set = [loadTex(`g${i}_c.webp`, true), loadTex(`g${i}_n.jpg`), loadTex(`g${i}_h.jpg`)];
       const [c, n, h] = await Promise.all(set.map((t) => t.ready));
+      await made;
       // the first layer makes room for the smaller sizes, the last one fills them in for all
       alb.texture.generateMipmaps = nrm.texture.generateMipmaps = left === LAYERS || left === 1;
       left--;

@@ -1306,6 +1306,15 @@ dialog::backdrop {
 .fail .who {
   margin-top: 1.8rem;
 }
+.fail .why {
+  margin-top: 1.4rem;
+  font:
+    400 0.8125rem/1.45 'Overpass Mono',
+    ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .fin-in .links a {
   display: inline-flex;
   align-items: center;

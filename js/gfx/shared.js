@@ -339,6 +339,7 @@ export class Pass {
         ` + frag,
     });
     this.u = this.mat.uniforms;
+    this.mesh = new THREE.Mesh(tri, this.mat); // for the compiler, see shaders.js
   }
   render(r, target, layer = 0) {
     const old = r.getRenderTarget();
