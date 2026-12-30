@@ -168,20 +168,20 @@ class Game {
       return;
     }
     this.safe = died === 'low'; // the driver gave up on the lowest level: smaller pictures and the lowest resolution
-    let cap = died ? lower(died) : null;
+    let cap = died ? lower(died) : 'ultra'; // the highest level allowed: a lower choice stays as it is
     for (;;) {
       const want = this.quality;
-      this.level = cap || (want === 'auto' ? best : want);
+      this.level = lowerOf(cap, want === 'auto' ? best : want);
       note.set(this.level);
       await this.build();
       if (this.dead) return;
-      if (this.quality !== want) cap = null;
+      if (this.quality !== want) cap = 'ultra';
       else if (want === 'auto' && this.level !== 'low' && (this.heavy || (this.level === 'ultra' && this.cost > 20)))
         cap = lower(this.level);
       else break;
       this.drop(); // chosen otherwise meanwhile, or too slow
     }
-    this.best = this.quality === 'auto' ? this.level : best;
+    this.best = this.quality === 'auto' ? this.level : lowerOf(cap, best);
     setTimeout(() => this.dead || note.set(''), 6000);
     const h = location.hash.slice(1);
     if (NODES[h] && STOP_LIST.includes(h)) this.deepLink = h;
@@ -1618,6 +1618,8 @@ class Game {
   }
 }
 
+const LEVELS = Object.keys(PRESETS); // from low to ultra
+const lowerOf = (a, b) => LEVELS[Math.min(LEVELS.indexOf(a), LEVELS.indexOf(b))];
 const lower = (l) => ({ ultra: 'high', high: 'medium' })[l] || 'low';
 const _p = {};
 const _v = new THREE.Vector3();
