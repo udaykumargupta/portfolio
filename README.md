@@ -1,5 +1,7 @@
 # Uday Gupta: a portfolio you drive
 
+**Drive it: <https://uday-gupta.vercel.app>**
+
 ![A black and orange race coupe on a valley road, passing a milestone that reads build( )](assets/preview.jpg)
 
 A valley whose road is a tree. You drive it depth-first, from sunrise to night, and every stop holds one thing: a degree, a chess medal, four coding profiles, two projects, two jobs, the skills, and a way to get in touch. In a hurry? Press **R** for the plain résumé.
@@ -18,12 +20,12 @@ Then open <http://localhost:8000>.
 
 ## Put it online
 
-It is a static site, so any host that serves this folder as it is will do.
+The live copy runs on Vercel, and every push to `main` goes online there by itself. It is a static site, so any other host that serves this folder as it is will do too.
 
-- **Vercel:** import the repository, leave the framework preset on "Other" with no build command, and deploy. After that every push to `main` goes online by itself.
+- **Vercel:** import the repository, leave the framework preset on "Other" with no build command, and deploy.
 - **GitHub Pages:** Settings, Pages, "Deploy from a branch", branch `main`, folder `/ (root)`. All paths are relative, so a subfolder is fine.
 
-Chat apps and LinkedIn only show a preview picture if its address is written out in full. It is near the top of `index.html`: change it there if the site moves.
+Chat apps and LinkedIn only show a preview picture if its address is written out in full. It is near the top of `index.html`, in three lines: change them if the site moves.
 
 Links can point at one place: `#leetcode` starts the drive just before that stop, `#resume` opens the résumé.
 
