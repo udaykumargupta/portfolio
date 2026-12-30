@@ -62,7 +62,7 @@ export const STOPS = {
       { h: 'ALGORITHMUS', p: 'Core member of the competitive programming club, 2023 to 2026.', facts: [] },
       {
         h: 'Before college',
-        p: 'Senior Secondary (Class XII) at G.N. National Public School, Gorakhpur, 2021: 90.6%.',
+        p: 'Senior Secondary (Class XII) at G.N. National Public School, Gorakhpur: 90.6%.',
         facts: [],
       },
     ],
@@ -442,7 +442,7 @@ export const RESUME = {
         {
           t: 'G.N. National Public School',
           role: 'Senior Secondary (Class XII), Gorakhpur',
-          when: '2021',
+          when: '',
           note: '90.6%',
           points: [],
         },
