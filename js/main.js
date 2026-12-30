@@ -102,7 +102,7 @@ class Game {
     for (const k in on)
       this.ui.on[k] = (...a) => {
         if (!this.rebuilding || /quality|car|sound|music|touch|pause/.test(k)) return on[k](...a);
-        if (k === 'start') this.queued = a[0] || {};
+        if (k === 'start') this.queued = { at: a[0]?.at || this.queued?.at };
         else if (k === 'jump') this.hop = a[0];
         else if (k === 'auto') this.ui.set({ auto: (this.auto = a[0]) });
         else if (/again|roam|skip/.test(k)) this.redo = k;
@@ -238,6 +238,11 @@ class Game {
     this.ui.fail('The graphics driver stopped the 3D view. Reload to drive again; the résumé still works.', {
       why: this.why(),
     });
+  }
+  /** Has the driver stopped? An error can be the first sign of it, a moment before the browser says so. */
+  async gone() {
+    if (!this.dead) await sleep(200);
+    return this.dead;
   }
   /** One line for whoever wants to find out why the road is closed. */
   why(said) {
@@ -447,7 +452,7 @@ class Game {
     const s = this.W.stops[id];
     if (!s?.wait) return;
     this.parked = true;
-    if (await this.wait(s.made, 'compiling', () => this.next)) this.settle();
+    if (await this.wait(s.made, 'compiling', () => this.next || this.halt)) this.settle();
     this.parked = false;
   }
   /**
@@ -583,7 +588,8 @@ class Game {
     if (this.state !== 'title') return;
     if (NODES[o.at]) this.deepLink = o.at;
     if (o.car && o.car !== this.carName) await this.setCar(o.car);
-    if (this.state !== 'title') return;
+    if (this.rebuilding) this.queued = o; // another graphics level was chosen meanwhile: first the new world
+    if (this.state !== 'title' || this.rebuilding) return;
     this.state = 'cue';
     this.started = performance.now();
     this.sound.setOn(this.soundOn);
@@ -741,6 +747,8 @@ class Game {
     this.ui.finish({ seconds: Math.round(this.clock), visited: this.visited });
   }
   async again() {
+    this.halt = this.jumping; // a jump that still waits for its stop is off
+    this.next = null;
     this.clearOffer();
     this.quit();
     await this.dark();
@@ -800,6 +808,7 @@ class Game {
     if (!NODES[id] || this.state === 'title' || this.state === 'cue') return;
     if (this.jumping) {
       this.next = id; // on the way to another stop: the last choice counts
+      this.halt = false;
       return;
     }
     this.jumping = true;
@@ -813,6 +822,10 @@ class Game {
       this.next = null;
       await this.open(id);
     } while (this.next);
+    if (this.halt) {
+      this.halt = this.jumping = false; // again() has the wheel
+      return;
+    }
     this.quit();
     this.trace.set(0, 0);
     if (this.state === 'finale') {
@@ -1222,7 +1235,7 @@ class Game {
         await this.build();
       } while (pick() !== this.level);
     } catch (e) {
-      if (!this.dead) {
+      if (!(await this.gone())) {
         console.error('rebuild', e);
         this.dead = true;
         this.ui.fail('The new graphics level could not be loaded. Reload to drive again; the résumé still works.', {
@@ -1245,7 +1258,7 @@ class Game {
       this.title();
       const o = this.queued;
       this.queued = null;
-      if (o) this.start(o);
+      if (o) this.start({ at: o.at }); // without its car: another one may have been chosen since
     } else if (keep.state === 'stop' && keep.here) {
       this.state = 'stop';
       this.here = keep.here;
@@ -1753,8 +1766,8 @@ const FINALE_TALL = {
 
 /** A first guess from the graphics chip and the size of the screen; frame timing corrects it from there. */
 const game = new Game();
-game.boot().catch((e) => {
-  if (game.dead) return; // the driver stopped: lost() has said so, or starts over
+game.boot().catch(async (e) => {
+  if (await game.gone()) return; // lost() has said so, or starts over
   console.error(e);
   game.ui.fail('The 3D view could not start here. The résumé works without it.', {
     why: game.why(String(e?.message || e).slice(0, 160)),
