@@ -144,10 +144,11 @@ export function chipName(gl) {
   const e = gl.getExtension('WEBGL_debug_renderer_info');
   return String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
+/** Names under which a browser draws with the processor alone, at some two seconds for every picture. */
+export const SOFT = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 /** The level to start with, by the name of the graphics chip. */
 export function guessQuality(name) {
   const touch = matchMedia('(pointer: coarse)').matches;
-  if (/swiftshader|llvmpipe|software|basic render/i.test(name)) return 'low';
   if (touch) return /apple gpu|adreno.*(7[3-9]\d|8\d\d)|immortalis|mali-g7[1-9]\d/i.test(name) ? 'medium' : 'low';
   if (/rtx|radeon (rx|pro)|geforce (gtx 1[06]|gtx 9[78])|apple m\d+ (pro|max|ultra)|arc.*[ab]\d{3}|quadro/i.test(name))
     return 'high';

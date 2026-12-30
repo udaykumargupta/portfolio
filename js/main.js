@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { World } from './world/world.js';
 import { Car } from './world/car.js';
-import { PRESETS, chipName, guessQuality, trial, SLOW, FAST } from './gfx/quality.js';
+import { PRESETS, chipName, guessQuality, trial, SLOW, FAST, SOFT } from './gfx/quality.js';
 import { U, freePass } from './gfx/shared.js';
 import { shaders } from './gfx/shaders.js';
 import { plainDepth } from './gfx/csm.js';
@@ -135,13 +135,23 @@ class Game {
       return;
     }
     if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) {
-      this.ui.fail('This drive needs WebGL 2, which this browser does not offer. The résumé works without it.', {
-        why: this.why(said),
-      });
+      this.ui.fail(
+        'The drive needs WebGL 2, which this browser does not offer at the moment. Close all its windows and open it ' +
+          'again, or turn on graphics acceleration in its settings. The résumé works without it.',
+        { why: this.why(said) },
+      );
       return;
     }
     const died = note.get() || (ago < RECENT && worst.get());
     this.chip = chipName(gl);
+    if (SOFT.test(this.chip)) {
+      this.ui.fail(
+        'Graphics acceleration is off in this browser, and the drive is far too slow without it. Close all its windows ' +
+          'and open it again, or turn on graphics acceleration in its settings. The résumé works without it.',
+        { why: this.why() },
+      );
+      return;
+    }
     let best = guessQuality(this.chip);
     // a name can promise too much: a far too slow chip would load the whole world twice
     if (best === 'medium' && trial(gl) > SLOW) best = 'low';
