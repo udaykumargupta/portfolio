@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Uday Gupta - Backend Engineer</title>
+<meta name="description" content="Uday Gupta, backend engineer in Bengaluru, India. A career laid out as a road in the shape of a tree: drive it, or read the plain résumé.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Uday Gupta, backend engineer">
+<meta property="og:description" content="A 3D drive through my work: 12 stops on a road laid out as a tree, and the car drives itself. Or read the plain résumé.">
+<!-- Link previews: put the full address of your site in front of assets/preview.jpg and remove the comment marks.
+<meta property="og:image" content="https://your-site.example/assets/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+-->
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Uday Gupta","alternateName":"Uday Kumar Gupta","jobTitle":"Backend engineer (SDE-1)","worksFor":{"@type":"Organization","name":"CoinSwitch"},"alumniOf":{"@type":"CollegeOrUniversity","name":"IIIT Kota"},"address":{"@type":"PostalAddress","addressLocality":"Bengaluru","addressCountry":"IN"},"sameAs":["https://www.linkedin.com/in/uday-gupta1104/","https://github.com/udaykumargupta","https://leetcode.com/u/uday_gupta11/"]}</script>
+<meta name="theme-color" content="#00663a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2300663a'/%3E%3Cpath d='M16 27V15m0 4L8 11m8 4 8-6' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/Overpass.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"./js/vendor/three.module.min.js"}}</script>
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/graph.js">
+<link rel="modulepreload" href="js/content.js">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/world/world.js">
+<link rel="modulepreload" href="js/gfx/shared.js">
+<link rel="modulepreload" href="js/gfx/sky.js">
+<link rel="modulepreload" href="js/gfx/csm.js">
+<link rel="modulepreload" href="js/gfx/post.js">
+<link rel="modulepreload" href="js/world/terrain.js">
+<link rel="modulepreload" href="js/world/plant.js">
+<link rel="modulepreload" href="js/world/roads.js">
+<link rel="modulepreload" href="js/world/kit.js">
+<link rel="modulepreload" href="js/world/water.js">
+<link rel="modulepreload" href="js/world/trees.js">
+<link rel="modulepreload" href="js/world/grass.js">
+<link rel="modulepreload" href="js/world/far.js">
+<link rel="modulepreload" href="js/world/fx.js">
+<link rel="modulepreload" href="js/world/car.js">
+<link rel="modulepreload" href="js/gfx/quality.js">
+<link rel="modulepreload" href="js/world/people.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/game/director.js">
+<link rel="modulepreload" href="js/game/tour.js">
+<link rel="modulepreload" href="js/game/input.js">
+<link rel="modulepreload" href="js/game/trace.js">
+<link rel="modulepreload" href="js/vendor/three.module.min.js">
+<link rel="modulepreload" href="js/vendor/three.core.min.js">
+<link rel="modulepreload" href="js/world/cars/aandhi.js">
+<link rel="modulepreload" href="js/world/cars/cockpit.js">
+<link rel="modulepreload" href="js/world/life.js">
+<link rel="modulepreload" href="js/world/stops/start.js">
+<link rel="modulepreload" href="js/world/stops/lib.js">
+<link rel="modulepreload" href="js/world/stops/iiit.js">
+<link rel="modulepreload" href="js/world/stops/chess.js">
+<link rel="modulepreload" href="js/world/stops/leetcode.js">
+<link rel="modulepreload" href="js/world/stops/codeforces.js">
+<link rel="modulepreload" href="js/world/stops/codechef.js">
+<link rel="modulepreload" href="js/world/stops/gfg.js">
+<link rel="modulepreload" href="js/world/stops/metatradex.js">
+<link rel="modulepreload" href="js/world/stops/sponsor.js">
+<link rel="modulepreload" href="js/world/stops/upstox.js">
+<link rel="modulepreload" href="js/world/stops/building.js">
+<link rel="modulepreload" href="js/world/stops/coinswitch.js">
+<link rel="modulepreload" href="js/world/stops/skills.js">
+<link rel="modulepreload" href="js/world/stops/contact.js">
+<link rel="preload" href="assets/trees.json" as="fetch" crossorigin>
+<link rel="preload" href="assets/valley.png" as="fetch" crossorigin>
+<link rel="preload" href="assets/range.png" as="fetch" crossorigin>
+</head>
+<body>
+<canvas id="view" aria-hidden="true"></canvas>
+
+<!-- ui.js builds everything else inside #ui. What is here shows before any script has run. -->
+<div id="ui" data-state="loading">
+  <section class="title" aria-labelledby="name">
+    <div class="gantry" aria-hidden="true"></div>
+    <div class="title-scroll">
+      <h1 id="name">Uday Gupta</h1>
+      <div class="band">
+        <div class="lead">
+          <p class="pitch">Backend engineer <span class="nb">(SDE-1)</span> at CoinSwitch, Bengaluru. Go, Java and Python. Take a drive through my work: 12 stops, and the car drives itself.</p>
+          <noscript><style>.acts { display: none }</style><p class="nojs">The drive and the résumé need JavaScript, which is switched off in this browser. These links work without it.</p></noscript>
+          <div class="acts">
+            <div class="go">
+              <div class="plate dist" role="progressbar" aria-label="Loading the drive" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b>start( )</b><span class="m">1200 m</span></div>
+            </div>
+            <a class="btn paper" href="#resume">Read the résumé</a>
+          </div>
+        </div>
+        <p class="ways"><a href="mailto:udaydevelops@gmail.com">Email</a><a href="https://www.linkedin.com/in/uday-gupta1104/" target="_blank" rel="noopener">LinkedIn</a><a href="https://github.com/udaykumargupta" target="_blank" rel="noopener">GitHub</a></p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script type="module">
+  // The page stands on its own: the résumé and the settings work at once, even if the 3D code never arrives.
+  import { UI } from './js/ui.js';
+  const ui = new UI(document.getElementById('ui'));
+  const slow = setTimeout(() => ui.progress(0, 'slow'), 12000);
+  import('./js/main.js').then(() => clearTimeout(slow)).catch((err) => { console.error(err); ui.fail('The 3D code could not be loaded.'); });
+</script>
+</body>
+</html>
