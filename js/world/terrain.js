@@ -629,7 +629,7 @@ export class Terrain {
         vec2 cM = vec2( 0. );
         float gy = smoothstep( .3, .7, n2.r + slope * .5 ), dyx = dFdx( P.y ), dyy = dFdy( P.y );
         for ( int i = 0; i < 3; i ++ ) {
-          float w = w3[ i ];
+          float w = i == 0 ? w3.x : i == 1 ? w3.y : w3.z;
           if ( w < .004 ) continue;
           vec2 q = i == 0 ? P.zy : i == 1 ? P.xz : P.xy, qx = i == 0 ? vec2( dx.y, dyx ) : i == 1 ? dx
               : vec2( dx.x, dyx ), qy = i == 0 ? vec2( dy.y, dyy ) : i == 1 ? dy : vec2( dy.x, dyy );

@@ -970,7 +970,7 @@ export class Forest {
     const { cell: CELL, r, models } = this;
     await this.easel.done;
     // smoothed originals, eight times as large as the plain copies that stay
-    const fine = { samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter };
+    const fine = { samples: 4, resolveDepthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter };
     const colours = this.sheet(fine);
     const normals = this.sheet(fine);
     const cc = new THREE.Color();

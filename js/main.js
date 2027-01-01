@@ -177,7 +177,7 @@ class Game {
       if (this.dead) return;
       if (this.quality !== want) cap = 'ultra';
       else if (want === 'auto' && this.level !== 'low' && (this.heavy || (this.level === 'ultra' && this.cost > 20)))
-        cap = lower(this.level);
+        cap = this.heavy > 56 ? 'low' : lower(this.level); // far too slow: not one level after the other
       else break;
       this.drop(); // chosen otherwise meanwhile, or too slow
     }
@@ -248,7 +248,8 @@ class Game {
   why(said) {
     const t = Math.round(performance.now() / 1000);
     const at = this.state === 'loading' || this.rebuilding ? this.step : this.state;
-    return [at, this.level, t + ' s', this.chip, said].filter(Boolean).join(' · ');
+    const no = shaders.refused.size;
+    return [at, this.part, this.level, t + ' s', this.chip, no && no + ' refused', said].filter(Boolean).join(' · ');
   }
   /** How far the loading is. A page that has lost its driver stops building here: nobody would see it. */
   tell(f, label) {
@@ -338,11 +339,13 @@ class Game {
     });
     let px = 0;
     for (const t of maps) {
+      const more = t.image.width * t.image.height * (t.image.depth || 1) || 0;
+      if (px && px + more > 16e6) {
+        px = 0;
+        await shaders.rest(); // small portions: a slow computer must not stand still over a mountain of pictures
+      }
       r.initTexture(t);
-      px += t.image.width * t.image.height || 0;
-      if (px < 16e6) continue;
-      px = 0;
-      await shaders.rest(); // small portions: a slow computer must not stand still over a mountain of pictures
+      px += more;
     }
     // the first view needs the shaders of the world, the car and the start. The birds and the later stops may still be
     // in the making: they join when they are ready, see settle()
@@ -376,12 +379,14 @@ class Game {
     W.showAll = true;
     for (const [i, part] of parts.entries()) {
       for (const o of parts) o.visible = o === part;
+      this.part = i + 1 + '/' + parts.length;
       W.force = W.snap = true;
       W.frame(0.001);
       step(0.92 + (0.07 * i) / parts.length, 'light');
       await shaders.rest();
     }
     W.showAll = false;
+    this.part = '';
     culled.forEach((o) => (o.frustumCulled = true));
     parts.forEach((o) => (o.visible = true));
     shown.forEach((o) => (o.visible = false));
@@ -457,11 +462,11 @@ class Game {
   }
   /**
    * Time a few finished frames and start at a resolution this machine can keep up with. `heavy`: not even the lowest
-   * one is enough.
+   * one is enough, a frame takes this many milliseconds.
    */
   async measure() {
     this.cost = this.time();
-    this.heavy = false;
+    this.heavy = 0;
     if (this.cost <= 17) return;
     await sleep(250); // something else may have been busy just then
     this.cost = Math.min(this.cost, this.time());
@@ -470,7 +475,8 @@ class Game {
     this.resize();
     if (this.scale > this.least) return;
     await sleep(0);
-    this.heavy = this.time() > 28;
+    const t = this.time();
+    this.heavy = t > 28 ? t : 0;
   }
   /** Milliseconds for one finished frame, the best of a few. */
   time() {
@@ -533,9 +539,6 @@ class Game {
   // ---------------------------------------------------------------- states
   title() {
     this.state = 'title';
-    this.placeOn(0);
-    this.hour = hourOf('start');
-    this.W.setHour(this.hour, true);
     this.reel = -1;
     this.nextReel();
     this.ui.title();

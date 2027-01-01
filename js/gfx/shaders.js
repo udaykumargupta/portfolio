@@ -1,12 +1,48 @@
 // The line in front of the graphics driver's compiler. On Windows every shader goes through Microsoft's compiler, which
 // takes up to two seconds for a large one, and whatever is drawn with an unfinished shader stops the browser's whole
-// graphics process until it is finished. Browsers end a graphics process that stands still for some ten seconds, and
-// then the page has lost its picture for good. So nothing here is drawn before its shaders are finished, and only a few
-// are in the driver's hands at any time: what is needed next never waits behind a hundred others.
+// graphics process until it is finished. So nothing here is drawn before its shaders are finished, and only a few are
+// in the driver's hands at any time: what is needed next never waits behind a hundred others.
 import * as THREE from 'three';
+import { chipName } from './quality.js';
 
 const { clamp } = THREE.MathUtils;
 const STUCK = 40e3; // milliseconds without a finished shader: this driver does not tell when one is
+// Does this browser draw through Direct3D, as all of them do on Windows? The chip's name says so even where the page is
+// told that it runs on a phone.
+const direct3D = (gl) => /Windows/.test(navigator.userAgent) || /direct3d|d3d/i.test(chipName(gl));
+// There the browser turns textureLod() on a shadow map into an instruction that Microsoft's compiler refuses in a
+// vertex shader (error X4532), and the first draw with such a shader costs the page its whole graphics context. In a
+// fragment shader the same instruction makes every pixel read all four maps, where one is enough. textureGrad() becomes
+// the plain instruction, which is fine everywhere.
+const LOOK = 'textureLod( uCsm, q, 0. )';
+const LOOK_D3D = 'textureGrad( uCsm, q, vec2( 0. ), vec2( 0. ) )';
+// what stands in a program's log when Microsoft's compiler has refused one of its shaders, the last try included
+const REFUSED = /compilation failed with skip optimization flags/;
+// The browser keeps finished programs for the next visit, but not what was said about them: the page remembers the
+// refused ones itself, by a number made from their text.
+const memory = {
+  key: 'uday-drive.refused',
+  get() {
+    try {
+      return JSON.parse(localStorage.getItem(this.key)) || [];
+    } catch {
+      return [];
+    }
+  },
+  add(id) {
+    try {
+      localStorage.setItem(this.key, JSON.stringify([...this.get(), id].slice(-40)));
+    } catch {
+      /* private window */
+    }
+  },
+  number(gl, program) {
+    const text = (gl.getAttachedShaders(program) || []).map((x) => gl.getShaderSource(x)).join() + navigator.userAgent;
+    let n = 7;
+    for (let i = 0; i < text.length; i++) n = (Math.imul(n, 31) + text.charCodeAt(i)) | 0;
+    return n;
+  },
+};
 const NONE = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -29,16 +65,24 @@ export const dressed = (o, material) => Object.create(o, { material: { value: ma
 
 export const shaders = {
   r: null,
+  d3d: false, // drawn by Direct3D?
   lists: [], // what is still wanted, the most urgent first
   open: new Set(), // what the driver is working on
   aside: true, // can this browser compile beside its work?
   hush: false, // do nothing now, unless somebody waits for it (rank below 0)
   sure: new WeakSet(), // programs that stand() has waited for
+  worn: new WeakMap(), // the materials that wear a program
+  refused: new Set(), // programs that must never be drawn with
 
   /** Begin with a new renderer. `scene` has the lights that every material is made for. */
   use(r, scene) {
     this.leave();
+    this.refused.clear();
     this.r = r;
+    const gl = r.getContext();
+    this.d3d = direct3D(gl);
+    const { shaderSource } = gl;
+    if (this.d3d) gl.shaderSource = (to, text) => shaderSource.call(gl, to, text.replaceAll(LOOK, LOOK_D3D));
     this.scene = scene;
     this.cam = new THREE.Camera();
     // everything three.js builds is drawn into textures first: a shader for the screen itself would be another one
@@ -129,6 +173,7 @@ export const shaders = {
       if (p.isReady()) {
         open.delete(p);
         this.still = 0;
+        this.judge(p);
       }
     if (!open.size) this.still = 0;
     if (this.still > STUCK) this.aside = false;
@@ -145,7 +190,9 @@ export const shaders = {
       if (performance.now() - t > (this.gentle ? 2 : 12)) break;
     }
     if (!this.aside) this.stand();
-    const over = this.lists.filter((l) => !l.jobs.length && [...l.programs].every((p) => this.ready(p)));
+    const over = this.lists.filter(
+      (l) => !l.jobs.length && [...l.programs].every((p) => !open.has(p) && this.ready(p)),
+    );
     if (!over.length) return;
     this.lists = this.lists.filter((l) => !over.includes(l));
     for (const l of over) {
@@ -170,8 +217,32 @@ export const shaders = {
     const its = r.properties.get(m);
     // glass seen from both sides is drawn twice, by two programs
     const both = m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass;
-    for (const p of both ? its.programs.values() : [its.currentProgram]) list.programs.add(p);
+    for (const p of both ? its.programs.values() : [its.currentProgram]) {
+      list.programs.add(p);
+      if (!this.worn.has(p)) this.worn.set(p, new Set());
+      this.worn.get(p).add(m);
+      if (this.refused.has(p)) m.visible = false;
+    }
     for (const p of P.slice(n)) this.open.add(p);
+  },
+  /**
+   * A browser on Windows calls a program finished although Microsoft's compiler has refused one of its shaders, and the
+   * first draw with it costs the page its whole graphics context. So whatever wears such a program is not drawn at all:
+   * one thing is missing then, not everything.
+   */
+  judge(p) {
+    if (!this.d3d) return;
+    const gl = this.r.getContext();
+    const log = gl.getProgramInfoLog(p.program) || '';
+    const known = memory.get();
+    const no = REFUSED.test(log);
+    if (!no && !known.length) return;
+    const id = memory.number(gl, p.program);
+    if (!no && !known.includes(id)) return;
+    if (!known.includes(id)) memory.add(id);
+    this.refused.add(p);
+    for (const m of this.worn.get(p) || []) m.visible = false;
+    console.error('shader refused', p.name, log.slice(0, 600) || 'on an earlier visit');
   },
   /**
    * A browser that cannot compile beside its work waits here, for as many shaders as it makes in a third of a second.
@@ -184,6 +255,7 @@ export const shaders = {
     for (const p of open) {
       gl.getProgramParameter(p.program, gl.LINK_STATUS);
       this.sure.add(p);
+      this.judge(p);
     }
     this.batch = clamp(Math.floor((330 * open.size) / Math.max(1, performance.now() - t)), 1, this.batch * 2);
     open.clear();

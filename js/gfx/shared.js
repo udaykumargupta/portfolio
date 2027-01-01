@@ -113,8 +113,10 @@ export const COMMON = /* glsl */ `
   }
   float csmTap( vec3 p, float s ) {
     float r = 0.;
-    for ( int y = -1; y <= 1; y++ ) for ( int x = -1; x <= 1; x++ ) r += textureLod( uCsm,
-        vec3( p.xy + vec2( x, y ) * s, p.z ), 0. );
+    for ( int y = -1; y <= 1; y++ ) for ( int x = -1; x <= 1; x++ ) {
+      vec3 q = vec3( p.xy + vec2( x, y ) * s, p.z );
+      r += textureLod( uCsm, q, 0. ); // put in other words for Direct3D, see shaders.js
+    }
     return r / 9.;
   }
   float csmOne( int i, vec3 wp, vec3 n ) {
